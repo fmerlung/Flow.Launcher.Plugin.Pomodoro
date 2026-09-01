@@ -11,13 +11,51 @@ namespace Flow.Launcher.Plugin.Pomodoro;
 public class Engine
 {
     /// <summary>
+    /// Event fired every second while the timer is running, or when state changes.
+    /// Parameters: (TimeSpan timeLeft, Phase currentPhase, bool isPaused)
+    /// </summary>
+    public event Action<TimeSpan, Phase, bool>? OnTick;
+
+    /// <summary>
+    /// Event fired when the phase changes (e.g. WORK -> BREAK or INIT).
+    /// </summary>
+    public event Action<Phase>? OnPhaseChanged;
+
+    /// <summary>
+    /// Event fired when the paused state changes.
+    /// </summary>
+    public event Action<bool>? OnPausedChanged;
+
+    /// <summary>
+    /// Event fired when a session starts.
+    /// </summary>
+    public event Action? OnSessionStarted;
+
+    /// <summary>
+    /// Event fired when a session stops.
+    /// </summary>
+    public event Action? OnSessionStopped;
+
+    /// <summary>
+    /// General event fired whenever any session state changes.
+    /// </summary>
+    public event Action? OnStateChanged;
+
+    /// <summary>
+    /// Action triggered when widget toggle is requested.
+    /// </summary>
+    public Action? ToggleWidgetAction { get; set; }
+
+    /// <summary>
     /// Indicates whether a session is in progress.
     /// </summary>
     public bool IsRunning { get; private set; } = false;
+
     /// <summary>
     /// Indicates whether the current session is paused.
     /// </summary>
     public bool IsPaused { get; private set; } = false;
+
     /// <summary>
     /// Represents the different phases of the Pomodoro timer.
     /// </summary>
@@ -28,7 +66,7 @@ public class Engine
         /// </summary>
         INIT,
         /// <summary>
-        /// The work aka "pomodoro' phase.
+        /// The work aka "pomodoro" phase.
         /// </summary>
         WORK,
         /// <summary>
@@ -36,12 +74,14 @@ public class Engine
         /// </summary>
         BREAK
     }
+
     private Phase _currentPhase = Phase.INIT;
-    private Timer _timer;
-    private Dictionary<Phase, int> _phaseDurationsSeconds = new Dictionary<Phase, int>
+    private readonly Timer _secondTimer;
+    private readonly Dictionary<Phase, int> _phaseDurationsSeconds = new Dictionary<Phase, int>
     {
         { Phase.WORK, 25 * 60 },
-        { Phase.BREAK, 5 * 60}
+        { Phase.BREAK, 5 * 60 },
+        { Phase.INIT, 0 }
     };
     private DateTime _phaseStartTime;
     private TimeSpan _elapsedTimeInPhase = TimeSpan.Zero;
@@ -62,7 +102,7 @@ public class Engine
     public Engine(List<IAppCommand> commands)
     {
         _commands = commands;
-        _timer = new Timer(TimerCallback);
+        _secondTimer = new Timer(SecondTimerCallback, null, 1000, 1000);
     }
 
     /// <summary>
@@ -71,7 +111,15 @@ public class Engine
     /// <returns>A TimeSpan representing the time left in the current phase</returns>
     public TimeSpan GetTimeLeftInPhase()
     {
-        return TimeSpan.FromSeconds(_phaseDurationsSeconds[_currentPhase]) - GetTimeElapsedInCurrentPhase();
+        if (_currentPhase == Phase.INIT || !_phaseDurationsSeconds.ContainsKey(_currentPhase))
+        {
+            return TimeSpan.Zero;
+        }
+
+        TimeSpan total = TimeSpan.FromSeconds(_phaseDurationsSeconds[_currentPhase]);
+        TimeSpan elapsed = GetTimeElapsedInCurrentPhase();
+        TimeSpan left = total - elapsed;
+        return left < TimeSpan.Zero ? TimeSpan.Zero : left;
     }
 
     /// <summary>
@@ -80,14 +128,34 @@ public class Engine
     /// <returns>A TimeSpan representing the time elapsed in the current phase</returns>
     public TimeSpan GetTimeElapsedInCurrentPhase()
     {
+        if (_currentPhase == Phase.INIT)
+        {
+            return TimeSpan.Zero;
+        }
+
         if (IsPaused)
         {
             return _elapsedTimeInPhase;
         }
         else
         {
-            return DateTime.Now - _phaseStartTime + _elapsedTimeInPhase;
+            return (DateTime.Now - _phaseStartTime) + _elapsedTimeInPhase;
         }
+    }
+
+    /// <summary>
+    /// Gets the fraction (0.0 to 1.0) of the current phase that has elapsed.
+    /// </summary>
+    public double GetPhaseProgressFraction()
+    {
+        if (_currentPhase == Phase.INIT || !_phaseDurationsSeconds.ContainsKey(_currentPhase) || _phaseDurationsSeconds[_currentPhase] == 0)
+        {
+            return 0.0;
+        }
+
+        double total = _phaseDurationsSeconds[_currentPhase];
+        double elapsed = GetTimeElapsedInCurrentPhase().TotalSeconds;
+        return Math.Clamp(elapsed / total, 0.0, 1.0);
     }
 
     /// <summary>
@@ -99,18 +167,25 @@ public class Engine
         return _currentPhase;
     }
 
+    /// <summary>
+    /// Gets the duration of the specified phase in seconds.
+    /// </summary>
+    public int GetPhaseDurationSeconds(Phase phase)
+    {
+        return _phaseDurationsSeconds.TryGetValue(phase, out int dur) ? dur : 0;
+    }
+
     private void SwitchTimerToNextPhase()
     {
         _currentPhase = _getNextPhase[_currentPhase];
         _phaseStartTime = DateTime.Now;
         _elapsedTimeInPhase = TimeSpan.Zero;
 
-        StartTimer(_phaseDurationsSeconds[_currentPhase]);
-        string phaseEmoji = _currentPhase == Phase.WORK ? "⚙" : "☕";
-        string phaseName = _currentPhase.ToString();
-        string phaseNameCapitalized = char.ToUpper(phaseName[0]) + phaseName.Substring(1).ToLower();
+        int durationMinutes = _phaseDurationsSeconds[_currentPhase] / 60;
+        NotificationManager.ShowPhaseCompleted(_currentPhase, durationMinutes);
 
-        NotificationManager.Show($"{phaseEmoji} {phaseNameCapitalized} start!");
+        OnPhaseChanged?.Invoke(_currentPhase);
+        NotifyStateChanged();
     }
 
     /// <summary>
@@ -125,20 +200,23 @@ public class Engine
             _currentPhase = Phase.WORK;
             _phaseStartTime = DateTime.Now;
             _elapsedTimeInPhase = TimeSpan.Zero;
-            StartTimer(_phaseDurationsSeconds[_currentPhase]);
             NotificationManager.Show("⏱ Session started!");
+            OnSessionStarted?.Invoke();
+            OnPhaseChanged?.Invoke(_currentPhase);
         }
         else if (IsPaused)
         {
             IsPaused = false;
             _phaseStartTime = DateTime.Now;
-            StartTimer(_phaseDurationsSeconds[_currentPhase] - (int)_elapsedTimeInPhase.TotalSeconds);
             NotificationManager.Show("⚙ Session resumed!");
+            OnPausedChanged?.Invoke(false);
         }
         else
         {
             NotificationManager.Show("⛔ Session already in progress!");
         }
+
+        NotifyStateChanged();
     }
 
     /// <summary>
@@ -146,19 +224,23 @@ public class Engine
     /// </summary>
     public void StopSession()
     {
-        IsRunning = false;
-        IsPaused = false;
-
-        if (_currentPhase == Phase.INIT)
+        if (_currentPhase == Phase.INIT && !IsRunning)
         {
             NotificationManager.Show("No session in progress!");
             return;
         }
 
+        IsRunning = false;
+        IsPaused = false;
         _currentPhase = Phase.INIT;
-        StopTimer();
+        _elapsedTimeInPhase = TimeSpan.Zero;
 
         NotificationManager.Show("⏱ Session stopped!");
+
+        OnSessionStopped?.Invoke();
+        OnPhaseChanged?.Invoke(Phase.INIT);
+        OnPausedChanged?.Invoke(false);
+        NotifyStateChanged();
     }
 
     /// <summary>
@@ -177,9 +259,11 @@ public class Engine
         _elapsedTimeInPhase = TimeSpan.Zero;
         IsPaused = false;
 
-        StartTimer(_phaseDurationsSeconds[_currentPhase] - (int)_elapsedTimeInPhase.TotalSeconds);
         NotificationManager.Show($"🏃‍♂️ Skipped to {_currentPhase.ToString().ToLower()}!");
 
+        OnPhaseChanged?.Invoke(_currentPhase);
+        OnPausedChanged?.Invoke(false);
+        NotifyStateChanged();
     }
 
     /// <summary>
@@ -187,10 +271,17 @@ public class Engine
     /// </summary>
     public void PauseSession()
     {
+        if (!IsRunning || _currentPhase == Phase.INIT || IsPaused)
+        {
+            return;
+        }
+
         IsPaused = true;
         _elapsedTimeInPhase += DateTime.Now - _phaseStartTime;
-        StopTimer();
         NotificationManager.Show("⏱ Session paused!");
+
+        OnPausedChanged?.Invoke(true);
+        NotifyStateChanged();
     }
 
     /// <summary>
@@ -200,7 +291,7 @@ public class Engine
     /// <param name="minutes">Duration in minutes</param>
     public void SetPhaseDuration(Phase phase, int minutes)
     {
-        if (_phaseDurationsSeconds.ContainsKey(phase))
+        if (minutes > 0)
         {
             _phaseDurationsSeconds[phase] = minutes * 60;
         }
@@ -209,7 +300,6 @@ public class Engine
     /// <summary>
     /// Gets the status of the current session.
     /// </summary>
-    
     public class StatusNotificationData
     {
         /// <summary>
@@ -252,19 +342,36 @@ public class Engine
         NotificationManager.ShowStatus(data);
     }
 
-    private void TimerCallback(object state)
+    private void SecondTimerCallback(object? state)
     {
-        SwitchTimerToNextPhase();
+        if (!IsRunning || IsPaused || _currentPhase == Phase.INIT)
+        {
+            return;
+        }
+
+        TimeSpan timeLeft = GetTimeLeftInPhase();
+        if (timeLeft <= TimeSpan.Zero)
+        {
+            SwitchTimerToNextPhase();
+        }
+        else
+        {
+            OnTick?.Invoke(timeLeft, _currentPhase, IsPaused);
+        }
     }
 
-    private void StartTimer(int durationSeconds)
+    private void NotifyStateChanged()
     {
-        _timer.Change(durationSeconds * 1000, Timeout.Infinite);
+        OnTick?.Invoke(GetTimeLeftInPhase(), _currentPhase, IsPaused);
+        OnStateChanged?.Invoke();
     }
 
-    private void StopTimer()
+    /// <summary>
+    /// Toggles the floating widget display.
+    /// </summary>
+    public void ToggleWidget()
     {
-        _timer.Change(Timeout.Infinite, Timeout.Infinite);
+        ToggleWidgetAction?.Invoke();
     }
 
     /// <summary>

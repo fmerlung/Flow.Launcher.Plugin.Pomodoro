@@ -60,7 +60,7 @@ public class QueryParser
 
     private bool IsCommandAllowed(IAppCommand command, Phase currentPhase, bool isPaused)
     {
-        if (command is HelpCommand)
+        if (command is HelpCommand || command is WidgetCommand)
         {
             return true;
         }

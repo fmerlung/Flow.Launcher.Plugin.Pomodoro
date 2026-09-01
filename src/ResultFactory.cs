@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Flow.Launcher.Plugin.Pomodoro.src.Commands;
 
 namespace Flow.Launcher.Plugin.Pomodoro;
 
@@ -34,6 +35,8 @@ public class ResultFactory
         result.IcoPath = "Images/icon.png";
         result.Title = command.DisplayTitle;
         result.SubTitle = command.DisplaySubtitle;
+
+
         result.Score = score;
         result.Action = e =>
         {

@@ -29,8 +29,10 @@ public static class CommandLoader
 
         foreach (Type type in commandTypes)
         {
-            IAppCommand instance = (IAppCommand)Activator.CreateInstance(type);
-            commands.Add(instance);
+            if (Activator.CreateInstance(type) is IAppCommand instance)
+            {
+                commands.Add(instance);
+            }
         }
 
         return commands;
