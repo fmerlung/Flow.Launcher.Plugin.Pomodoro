@@ -10,6 +10,8 @@ When the user runs 'po start' a new session is created. A session is understood 
 
 The default duration a work phase is 25 minutes, while a break phase is 5 minutes.
 
+To change the durations, open Flow Launcher's settings, go to Plugins and expand Pomodoro. Changes take effect when the next phase starts.
+
 ### Commands
 
     po start

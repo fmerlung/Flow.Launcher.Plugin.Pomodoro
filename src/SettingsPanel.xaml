@@ -1,0 +1,29 @@
+<UserControl x:Class="Flow.Launcher.Plugin.Pomodoro.SettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Unloaded="OnUnloaded">
+    <!-- SettingPanelMargin is defined by Flow Launcher, so the panel lines up with other plugins. -->
+    <Grid Margin="{DynamicResource SettingPanelMargin}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Margin="0,4,24,4" VerticalAlignment="Center" Text="Work (minutes)" />
+        <TextBox x:Name="WorkMinutesBox" Grid.Row="0" Grid.Column="1" Width="100" Margin="0,4"
+                 LostFocus="OnBoxLostFocus" />
+
+        <TextBlock Grid.Row="1" Margin="0,4,24,4" VerticalAlignment="Center" Text="Break (minutes)" />
+        <TextBox x:Name="BreakMinutesBox" Grid.Row="1" Grid.Column="1" Width="100" Margin="0,4"
+                 LostFocus="OnBoxLostFocus" />
+
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Margin="0,8,0,0" TextWrapping="Wrap" Opacity="0.7"
+                   Text="Changes take effect when the next phase starts." />
+    </Grid>
+</UserControl>
