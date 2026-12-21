@@ -38,11 +38,9 @@ public class Engine
     }
     private Phase _currentPhase = Phase.INIT;
     private Timer _timer;
-    private Dictionary<Phase, int> _phaseDurationsSeconds = new Dictionary<Phase, int>
-    {
-        { Phase.WORK, 25 * 60 },
-        { Phase.BREAK, 5 * 60}
-    };
+    private readonly Settings _settings;
+    // Copied from the settings when a phase begins, so editing them never changes a phase already underway.
+    private int _currentPhaseDurationSeconds;
     private DateTime _phaseStartTime;
     private TimeSpan _elapsedTimeInPhase = TimeSpan.Zero;
 
@@ -59,9 +57,11 @@ public class Engine
     /// Initializes a new instance of the <see cref="Engine"/> class.
     /// </summary>
     /// <param name="commands">The list of available app commands</param>
-    public Engine(List<IAppCommand> commands)
+    /// <param name="settings">User settings, read each time a phase begins</param>
+    public Engine(List<IAppCommand> commands, Settings settings)
     {
         _commands = commands;
+        _settings = settings;
         _timer = new Timer(TimerCallback);
     }
 
@@ -71,7 +71,7 @@ public class Engine
     /// <returns>A TimeSpan representing the time left in the current phase</returns>
     public TimeSpan GetTimeLeftInPhase()
     {
-        return TimeSpan.FromSeconds(_phaseDurationsSeconds[_currentPhase]) - GetTimeElapsedInCurrentPhase();
+        return TimeSpan.FromSeconds(_currentPhaseDurationSeconds) - GetTimeElapsedInCurrentPhase();
     }
 
     /// <summary>
@@ -99,13 +99,24 @@ public class Engine
         return _currentPhase;
     }
 
-    private void SwitchTimerToNextPhase()
+    private void BeginPhase(Phase phase)
     {
-        _currentPhase = _getNextPhase[_currentPhase];
+        _currentPhase = phase;
+        _currentPhaseDurationSeconds = GetDurationMinutes(phase) * 60;
         _phaseStartTime = DateTime.Now;
         _elapsedTimeInPhase = TimeSpan.Zero;
 
-        StartTimer(_phaseDurationsSeconds[_currentPhase]);
+        StartTimer(_currentPhaseDurationSeconds);
+    }
+
+    private int GetDurationMinutes(Phase phase)
+    {
+        return phase == Phase.WORK ? _settings.WorkMinutes : _settings.BreakMinutes;
+    }
+
+    private void SwitchTimerToNextPhase()
+    {
+        BeginPhase(_getNextPhase[_currentPhase]);
         string phaseEmoji = _currentPhase == Phase.WORK ? "⚙" : "☕";
         string phaseName = _currentPhase.ToString();
         string phaseNameCapitalized = char.ToUpper(phaseName[0]) + phaseName.Substring(1).ToLower();
@@ -122,17 +133,14 @@ public class Engine
 
         if (_currentPhase == Phase.INIT)
         {
-            _currentPhase = Phase.WORK;
-            _phaseStartTime = DateTime.Now;
-            _elapsedTimeInPhase = TimeSpan.Zero;
-            StartTimer(_phaseDurationsSeconds[_currentPhase]);
+            BeginPhase(Phase.WORK);
             NotificationManager.Show("⏱ Session started!");
         }
         else if (IsPaused)
         {
             IsPaused = false;
             _phaseStartTime = DateTime.Now;
-            StartTimer(_phaseDurationsSeconds[_currentPhase] - (int)_elapsedTimeInPhase.TotalSeconds);
+            StartTimer(_currentPhaseDurationSeconds - (int)_elapsedTimeInPhase.TotalSeconds);
             NotificationManager.Show("⚙ Session resumed!");
         }
         else
@@ -172,12 +180,9 @@ public class Engine
             return;
         }
 
-        _currentPhase = _getNextPhase[_currentPhase];
-        _phaseStartTime = DateTime.Now;
-        _elapsedTimeInPhase = TimeSpan.Zero;
+        BeginPhase(_getNextPhase[_currentPhase]);
         IsPaused = false;
 
-        StartTimer(_phaseDurationsSeconds[_currentPhase] - (int)_elapsedTimeInPhase.TotalSeconds);
         NotificationManager.Show($"🏃‍♂️ Skipped to {_currentPhase.ToString().ToLower()}!");
 
     }
@@ -191,19 +196,6 @@ public class Engine
         _elapsedTimeInPhase += DateTime.Now - _phaseStartTime;
         StopTimer();
         NotificationManager.Show("⏱ Session paused!");
-    }
-
-    /// <summary>
-    /// Sets the duration for a specific phase.
-    /// </summary>
-    /// <param name="phase">Phase to set the duration for</param>
-    /// <param name="minutes">Duration in minutes</param>
-    public void SetPhaseDuration(Phase phase, int minutes)
-    {
-        if (_phaseDurationsSeconds.ContainsKey(phase))
-        {
-            _phaseDurationsSeconds[phase] = minutes * 60;
-        }
     }
 
     /// <summary>
@@ -245,7 +237,7 @@ public class Engine
         {
             CurrentPhase = _currentPhase,
             TimeElapsedInPhase = GetTimeElapsedInCurrentPhase(),
-            CurrentPhaseDurationSeconds = _phaseDurationsSeconds[_currentPhase],
+            CurrentPhaseDurationSeconds = _currentPhaseDurationSeconds,
             IsPaused = IsPaused
         };
 

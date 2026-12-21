@@ -35,7 +35,7 @@ public static class NotificationManager
     {
         ClearHistory(null);
 
-        string timeElapsedString = $"{data.TimeElapsedInPhase.Minutes.ToString().PadLeft(2, '0')}:{data.TimeElapsedInPhase.Seconds.ToString().PadLeft(2, '0')}";
+        string timeElapsedString = $"{((int)data.TimeElapsedInPhase.TotalMinutes).ToString().PadLeft(2, '0')}:{data.TimeElapsedInPhase.Seconds.ToString().PadLeft(2, '0')}";
         string phaseDurationString = $"{(data.CurrentPhaseDurationSeconds / 60).ToString().PadLeft(2, '0')}:{(data.CurrentPhaseDurationSeconds % 60).ToString().PadLeft(2, '0')}";
 
         string statusString = data.IsPaused ? "PAUSED " : "";

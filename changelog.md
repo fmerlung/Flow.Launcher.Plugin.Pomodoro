@@ -1,3 +1,7 @@
+### Unreleased
+- Added a settings panel for changing the work and break durations.
+- Fixed the status notification showing the wrong elapsed time after the first hour of a phase.
+
 ### v1.0.0
 - Fixed bug where the result fuzzy search sorting would overwrite itself.
 - Added 'help' command.
